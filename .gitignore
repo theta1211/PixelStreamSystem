@@ -1,0 +1,50 @@
+## .NET / Visual Studio
+bin/
+obj/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+*.rsuser
+
+## パッケージ復元成果物
+packages/
+*.nupkg
+*.snupkg
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+## 発行成果物
+publish/
+PublishProfiles/
+
+## ログ
+*.log
+logs/
+
+## 環境依存設定 (機密情報を含む可能性があるため除外)
+appsettings.Production.json
+appsettings.*.json
+!appsettings.json
+
+## シークレット
+**/Properties/PublishProfiles/
+.env
+.env.*
+secrets.json
+
+## OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+## テスト成果物
+TestResults/
+coverage/
+*.coverage
+*.coveragexml
+
+## dotnet tools
+.dotnet/

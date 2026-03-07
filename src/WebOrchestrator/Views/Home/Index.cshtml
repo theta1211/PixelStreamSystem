@@ -1,0 +1,75 @@
+@model WebOrchestrator.Models.ContentListViewModel
+@{
+    ViewData["Title"]    = "コンテンツ一覧";
+    ViewData["UserName"] = Model.DisplayName;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 class="fw-bold" style="color:#76b900;">配信コンテンツ一覧</h2>
+    <span class="text-muted small">
+        ログイン中: <strong class="text-light">@Model.UserName</strong>
+    </span>
+</div>
+
+@if (!Model.Contents.Any())
+{
+    <div class="alert alert-warning">
+        現在配信可能なコンテンツがありません。
+    </div>
+}
+else
+{
+    <div class="row row-cols-1 row-cols-md-3 g-4">
+        @foreach (var content in Model.Contents)
+        {
+            <div class="col">
+                <div class="card h-100">
+                    @if (!string.IsNullOrEmpty(content.ThumbnailUrl))
+                    {
+                        <img src="@content.ThumbnailUrl" class="card-img-top"
+                             alt="@content.Name" style="height:180px;object-fit:cover;" />
+                    }
+                    else
+                    {
+                        <div class="card-img-top d-flex align-items-center justify-content-center"
+                             style="height:180px;background:#111;color:#444;font-size:3rem;">
+                            &#9634;
+                        </div>
+                    }
+                    <div class="card-body d-flex flex-column">
+                        <h5 class="card-title text-light">@content.Name</h5>
+                        @if (!string.IsNullOrEmpty(content.Description))
+                        {
+                            <p class="card-text text-muted small flex-grow-1">@content.Description</p>
+                        }
+                        <div class="mt-auto pt-3">
+                            <a asp-controller="Stream"
+                               asp-action="Launch"
+                               asp-route-contentId="@content.Id"
+                               class="btn btn-stream w-100">
+                                &#9658; ストリーミング開始
+                            </a>
+                        </div>
+                    </div>
+                    <div class="card-footer text-muted small">
+                        Port: @content.PixelStreamingPort &nbsp;|&nbsp;
+                        Signalling: @content.SignallingPort
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@section Scripts {
+<script>
+// サーバー稼働状況をポーリングして表示 (開発用)
+async function refreshStatus() {
+    const res = await fetch('/stream/status');
+    const servers = await res.json();
+    console.table(servers);
+}
+// 30秒ごとに更新
+setInterval(refreshStatus, 30000);
+</script>
+}

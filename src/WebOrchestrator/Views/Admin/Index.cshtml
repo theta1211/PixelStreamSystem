@@ -1,0 +1,232 @@
+@model WebOrchestrator.Models.AdminDashboardViewModel
+@{
+    ViewData["Title"] = "管理ダッシュボード";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 class="fw-bold" style="color:#76b900;">管理ダッシュボード</h2>
+    <span class="text-muted small">
+        自動更新: <span id="countdown" class="text-warning">10</span>s
+    </span>
+</div>
+
+<!-- ── サマリーカード ─────────────────────────────────────── -->
+<div class="row g-3 mb-4" id="summary-row">
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <div class="fs-1 fw-bold" id="stat-alive" style="color:#76b900;">-</div>
+            <div class="text-muted small">オンラインサーバー</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <div class="fs-1 fw-bold text-light" id="stat-total-servers">@Model.Servers.Count</div>
+            <div class="text-muted small">総サーバー数</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <div class="fs-1 fw-bold text-info" id="stat-sessions">-</div>
+            <div class="text-muted small">稼働セッション数</div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center p-3">
+            <div class="fs-1 fw-bold text-light">@Model.Contents.Count</div>
+            <div class="text-muted small">配信コンテンツ数</div>
+        </div>
+    </div>
+</div>
+
+<!-- ── サーバー一覧 ───────────────────────────────────────── -->
+<h5 class="text-light mb-2">UE サーバー状態</h5>
+<div class="table-responsive mb-5">
+    <table class="table table-dark table-hover align-middle" id="server-table">
+        <thead style="color:#76b900;">
+            <tr>
+                <th>名前</th>
+                <th>IP アドレス</th>
+                <th>稼働 / 上限</th>
+                <th>負荷</th>
+                <th>ハートビート</th>
+                <th>状態</th>
+                <th>操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var srv in Model.Servers)
+            {
+                var isAlive = srv.IsAlive(Model.HeartbeatThresholdSec);
+                var loadPct = srv.MaxSessions > 0
+                    ? (int)((double)srv.ActiveSessions / srv.MaxSessions * 100) : 0;
+                <tr id="row-@srv.Id">
+                    <td class="fw-semibold">@srv.Name</td>
+                    <td><code>@srv.IpAddress:@srv.AgentPort</code></td>
+                    <td>@srv.ActiveSessions / @srv.MaxSessions</td>
+                    <td style="min-width:120px;">
+                        <div class="progress bg-secondary" style="height:6px;">
+                            <div class="progress-bar @(loadPct > 80 ? "bg-danger" : "bg-success")"
+                                 style="width:@loadPct%;"></div>
+                        </div>
+                        <small class="text-muted">@loadPct%</small>
+                    </td>
+                    <td>
+                        <span class="hb-ago-@srv.Id">
+                            @((int)(DateTimeOffset.UtcNow - srv.LastHeartbeat).TotalSeconds)s 前
+                        </span>
+                    </td>
+                    <td>
+                        @if (!srv.IsEnabled)
+                        {
+                            <span class="badge bg-secondary">無効</span>
+                        }
+                        else if (isAlive)
+                        {
+                            <span class="badge badge-online">ONLINE</span>
+                        }
+                        else
+                        {
+                            <span class="badge badge-offline">OFFLINE</span>
+                        }
+                    </td>
+                    <td>
+                        <form asp-controller="Admin" asp-action="ToggleServer"
+                              asp-route-id="@srv.Id" method="post" class="d-inline">
+                            @Html.AntiForgeryToken()
+                            <button type="submit"
+                                    class="btn btn-sm @(srv.IsEnabled ? "btn-outline-warning" : "btn-outline-success")">
+                                @(srv.IsEnabled ? "無効化" : "有効化")
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+<!-- ── 直近セッション履歴 ────────────────────────────────── -->
+<h5 class="text-light mb-2">直近セッション (最新20件)</h5>
+<div class="table-responsive">
+    <table class="table table-dark table-sm align-middle">
+        <thead style="color:#76b900;">
+            <tr>
+                <th>ユーザー</th>
+                <th>コンテンツ</th>
+                <th>サーバー</th>
+                <th>ステータス</th>
+                <th>開始日時</th>
+                <th>終了日時</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var ses in Model.RecentSessions)
+            {
+                <tr>
+                    <td>@(ses.UserName ?? "-")</td>
+                    <td>@ses.Content?.Name</td>
+                    <td>@ses.Server?.Name</td>
+                    <td>
+                        <span class="badge @StatusBadgeClass(ses.Status)">@ses.Status</span>
+                    </td>
+                    <td class="text-muted small">@ses.StartedAt.ToLocalTime().ToString("MM/dd HH:mm:ss")</td>
+                    <td class="text-muted small">
+                        @(ses.EndedAt.HasValue
+                            ? ses.EndedAt.Value.ToLocalTime().ToString("MM/dd HH:mm:ss")
+                            : "-")
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@functions {
+    string StatusBadgeClass(string status) => status switch
+    {
+        "running"  => "bg-success",
+        "starting" => "bg-warning text-dark",
+        "stopping" => "bg-warning text-dark",
+        "stopped"  => "bg-secondary",
+        _          => "bg-secondary"
+    };
+}
+
+@section Scripts {
+<script>
+// ── SSE でリアルタイム更新 ────────────────────────────────
+const countdownEl  = document.getElementById('countdown');
+let   countdownVal = 5;
+
+// カウントダウン表示 (SSE の push 間隔と同期)
+setInterval(() => {
+    countdownVal = Math.max(0, countdownVal - 1);
+    countdownEl.textContent = countdownVal;
+}, 1000);
+
+function applyStatusUpdate(data) {
+    countdownVal = 5; // リセット
+
+    document.getElementById('stat-alive').textContent    = data.aliveCount;
+    document.getElementById('stat-sessions').textContent = data.totalSessions;
+
+    data.servers.forEach(srv => {
+        const row = document.getElementById(`row-${srv.id}`);
+        if (!row) return;
+
+        const cells = row.querySelectorAll('td');
+        cells[2].textContent = `${srv.activeSessions} / ${srv.maxSessions}`;
+
+        const bar = cells[3].querySelector('.progress-bar');
+        if (bar) {
+            bar.style.width = `${srv.loadPercent}%`;
+            bar.className   = `progress-bar ${srv.loadPercent > 80 ? 'bg-danger' : 'bg-success'}`;
+        }
+        const small = cells[3].querySelector('small');
+        if (small) small.textContent = `${srv.loadPercent}%`;
+
+        cells[4].textContent = `${srv.heartbeatAgoSec}s 前`;
+
+        const badge = cells[5].querySelector('.badge');
+        if (badge) {
+            if (!srv.isEnabled) {
+                badge.className   = 'badge bg-secondary';
+                badge.textContent = '無効';
+            } else if (srv.isAlive) {
+                badge.className   = 'badge badge-online';
+                badge.textContent = 'ONLINE';
+            } else {
+                badge.className   = 'badge badge-offline';
+                badge.textContent = 'OFFLINE';
+            }
+        }
+    });
+}
+
+// SSE 接続 (自動再接続付き)
+function connectSse() {
+    const es = new EventSource('/admin/events');
+
+    es.addEventListener('status_update', e => {
+        try { applyStatusUpdate(JSON.parse(e.data)); }
+        catch (err) { console.error('SSE parse error:', err); }
+    });
+
+    es.addEventListener('session_ended', e => {
+        console.info('Session ended:', e.data);
+        // セッション終了はページリロードで反映
+        location.reload();
+    });
+
+    es.addEventListener('server_toggled', () => location.reload());
+
+    es.onerror = () => {
+        console.warn('SSE 切断。5秒後に再接続...');
+        es.close();
+        setTimeout(connectSse, 5000);
+    };
+}
+
+connectSse();
+</script>
+}

@@ -1,0 +1,11 @@
+{
+  "sessionId": "00000000-0000-0000-0000-000000000000",
+  "contentId": "3219045c-c954-4645-989a-52a7addb4361",
+  "projectPath": "C:\\UEProjects\\Test\\Test.uproject",
+  "mapName": "/Game/Maps/TestLevel",
+  "psPort": 8888,
+  "signallingPort": 8080,
+  "httpPort": 8090,
+  "extraArgs": "",
+  "userName": "DESKTOP\\testuser"
+}

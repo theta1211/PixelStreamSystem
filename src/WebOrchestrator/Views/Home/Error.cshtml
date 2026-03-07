@@ -1,0 +1,15 @@
+@model WebOrchestrator.Models.ErrorViewModel
+@{
+    ViewData["Title"] = "エラー";
+}
+
+<div class="text-center py-5">
+    <h1 class="display-4" style="color:#ff4444;">エラーが発生しました</h1>
+    @if (Model.ShowRequestId)
+    {
+        <p class="text-muted">Request ID: <code>@Model.RequestId</code></p>
+    }
+    <a asp-controller="Home" asp-action="Index" class="btn btn-stream mt-3">
+        トップに戻る
+    </a>
+</div>

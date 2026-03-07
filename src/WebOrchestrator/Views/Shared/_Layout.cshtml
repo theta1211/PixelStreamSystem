@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - PixelStream Portal</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" />
+    <style>
+        body { background: #0d0d0d; color: #e0e0e0; }
+        .navbar { background: #1a1a1a; border-bottom: 1px solid #333; }
+        .navbar-brand { color: #76b900 !important; font-weight: 700; letter-spacing: 1px; }
+        .card { background: #1a1a1a; border: 1px solid #333; }
+        .card:hover { border-color: #76b900; transition: border-color .2s; }
+        .btn-stream { background: #76b900; color: #000; font-weight: 600; }
+        .btn-stream:hover { background: #8fd000; color: #000; }
+        .badge-online { background: #76b900; }
+        .badge-offline { background: #ff4444; }
+    </style>
+</head>
+<body>
+    <nav class="navbar navbar-expand-lg">
+        <div class="container">
+            <a class="navbar-brand" asp-controller="Home" asp-action="Index">
+                &#9646; PIXEL STREAM PORTAL
+            </a>
+            <div class="navbar-nav flex-row gap-3 ms-4">
+                <a class="nav-link text-muted small" asp-controller="Home" asp-action="Index">コンテンツ</a>
+                <a class="nav-link text-muted small" asp-controller="Admin" asp-action="Index">管理</a>
+            </div>
+            <div class="ms-auto text-muted small">
+                @ViewData["UserName"]
+            </div>
+        </div>
+    </nav>
+
+    <main class="container py-4">
+        @RenderBody()
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>
