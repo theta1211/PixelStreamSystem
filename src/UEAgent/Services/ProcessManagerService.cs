@@ -31,11 +31,18 @@ public class ProcessManagerService(
         LaunchRequest request, CancellationToken ct = default)
     {
         var sessionId = request.SessionId == Guid.Empty ? Guid.NewGuid() : request.SessionId;
-        logger.LogInformation("セッション起動開始: {SessionId} Content={ContentId}",
-            sessionId, request.ContentId);
+        logger.LogInformation("セッション起動開始: {SessionId} Content={ContentId} User={User}",
+            sessionId, request.ContentId, request.UserName);
 
         try
         {
+            // ── ポートを動的に割り当て ────────────────────────────────
+            // DB の content テーブルのポートは使用せず、
+            // 起動中セッションと重複しないポートを BaseHttpPort / BaseStreamerPort から検索する
+            var (httpPort, streamerPort) = AllocatePorts();
+            logger.LogInformation("ポート割り当て: httpPort={Http}, streamerPort={Streamer}",
+                httpPort, streamerPort);
+
             Process? signallingProcess;
             Process? ueProcess;
 
@@ -50,15 +57,14 @@ public class ProcessManagerService(
             }
             else
             {
-                // 1. Signalling Server を先に起動
-                signallingProcess = StartSignallingServer(
-                    request.SignallingPort, request.HttpPort, request.PSPort);
+                // 1. Signalling Server を先に起動 (動的ポートを使用)
+                signallingProcess = StartSignallingServer(streamerPort, httpPort);
 
                 // Signalling Server の起動を少し待機
                 await Task.Delay(2000, ct);
 
-                // 2. UE5 プロセスを起動
-                ueProcess = StartUEProcess(request);
+                // 2. UE5 プロセスを起動 (動的ストリーマーポートを使用)
+                ueProcess = StartUEProcess(request, streamerPort);
             }
 
             var session = new RunningSession
@@ -68,7 +74,8 @@ public class ProcessManagerService(
                 UEProcess         = ueProcess,
                 SignallingProcess  = signallingProcess,
                 ServerIpAddress   = options.Value.ServerIpAddress,
-                HttpPort          = request.HttpPort,
+                HttpPort          = httpPort,
+                StreamerPort      = streamerPort,
                 StartedAt         = DateTimeOffset.UtcNow
             };
 
@@ -77,16 +84,16 @@ public class ProcessManagerService(
             // 3. プロセス終了時の監視タスクを起動 (接続人数 0 検知)
             _ = MonitorSessionAsync(session, ct);
 
-            var streamUrl = $"http://{options.Value.ServerIpAddress}:{request.HttpPort}";
+            var streamUrl = $"http://{options.Value.ServerIpAddress}:{httpPort}";
             logger.LogInformation("セッション起動成功: {SessionId} StreamUrl={Url}",
                 sessionId, streamUrl);
 
             return new LaunchResult
             {
-                Success           = true,
-                SessionId         = sessionId,
-                StreamUrl         = streamUrl,
-                UEProcessPid      = ueProcess?.Id,
+                Success              = true,
+                SessionId            = sessionId,
+                StreamUrl            = streamUrl,
+                UEProcessPid         = ueProcess?.Id,
                 SignallingProcessPid = signallingProcess?.Id
             };
         }
@@ -95,6 +102,28 @@ public class ProcessManagerService(
             logger.LogError(ex, "セッション起動失敗: {SessionId}", sessionId);
             return new LaunchResult { Success = false, ErrorMessage = ex.Message };
         }
+    }
+
+    /// <summary>
+    /// 起動中セッションと重複しない httpPort / streamerPort のペアを割り当てる。
+    /// BaseHttpPort + offset、BaseStreamerPort + offset の形で offset=0 から順に探す。
+    /// </summary>
+    private (int httpPort, int streamerPort) AllocatePorts()
+    {
+        var usedOffsets = _sessions.Values
+            .Where(s => !s.IsTerminated)
+            .Select(s => s.HttpPort - options.Value.BaseHttpPort)
+            .ToHashSet();
+
+        for (int offset = 0; offset < 100; offset++)
+        {
+            if (!usedOffsets.Contains(offset))
+                return (options.Value.BaseHttpPort + offset,
+                        options.Value.BaseStreamerPort + offset);
+        }
+
+        throw new InvalidOperationException(
+            "利用可能なポートがありません。同時セッション数が上限 (100) に達しました。");
     }
 
     public async Task StopSessionAsync(Guid sessionId, CancellationToken ct = default)
@@ -117,7 +146,7 @@ public class ProcessManagerService(
     // Private helpers
     // ────────────────────────────────────────────────────────
 
-    private Process? StartUEProcess(LaunchRequest request)
+    private Process? StartUEProcess(LaunchRequest request, int streamerPort)
     {
         // ProjectPath が .exe ならパッケージ済みアプリとして直接起動。
         // .uproject ならエディタ経由で起動。
@@ -132,12 +161,12 @@ public class ProcessManagerService(
             exePath = Path.IsPathRooted(request.ProjectPath)
                 ? request.ProjectPath
                 : Path.Combine(options.Value.PackagesBasePath, request.ProjectPath);
-            args    = BuildPackagedAppArguments(request);
+            args    = BuildPackagedAppArguments(request, streamerPort);
         }
         else
         {
             exePath = options.Value.UE5EnginePath;
-            args    = BuildEditorArguments(request);
+            args    = BuildEditorArguments(request, streamerPort);
         }
 
         if (!File.Exists(exePath))
@@ -163,7 +192,7 @@ public class ProcessManagerService(
     /// パッケージ済み exe 用の起動引数を生成する。
     /// プロジェクトパスは不要 (exe 自体がゲーム)。
     /// </summary>
-    private static string BuildPackagedAppArguments(LaunchRequest request)
+    private static string BuildPackagedAppArguments(LaunchRequest request, int streamerPort)
     {
         var args = new List<string>
         {
@@ -172,7 +201,7 @@ public class ProcessManagerService(
             "-ResY=1080",
             "-RenderOffScreen",
             "-PixelStreamingIP=127.0.0.1",
-            $"-PixelStreamingPort={request.PSPort}",
+            $"-PixelStreamingPort={streamerPort}",
             "-PixelStreamingEncoderRateControl=VBR",
             "-AllowPixelStreamingCommands"
         };
@@ -187,7 +216,7 @@ public class ProcessManagerService(
     /// エディタ (UnrealEditor.exe) 経由の起動引数を生成する。
     /// .uproject ファイルを指定してゲームモードで起動する。
     /// </summary>
-    private static string BuildEditorArguments(LaunchRequest request)
+    private static string BuildEditorArguments(LaunchRequest request, int streamerPort)
     {
         // UE5.6 の Pixel Streaming 起動引数リファレンス:
         //   https://dev.epicgames.com/documentation/en-us/unreal-engine/pixel-streaming-reference
@@ -201,7 +230,7 @@ public class ProcessManagerService(
             "-ResY=1080",
             "-RenderOffScreen",
             "-PixelStreamingIP=127.0.0.1",
-            $"-PixelStreamingPort={request.PSPort}",
+            $"-PixelStreamingPort={streamerPort}",
             "-PixelStreamingEncoderRateControl=VBR",
             "-AllowPixelStreamingCommands"
         };
@@ -215,29 +244,47 @@ public class ProcessManagerService(
         return string.Join(" ", args);
     }
 
-    private Process? StartSignallingServer(int signallingPort, int httpPort, int psPort)
+    private Process? StartSignallingServer(int streamerPort, int httpPort)
     {
-        var scriptPath = options.Value.SignallingServerScript;
-        if (!File.Exists(scriptPath))
+        var indexJsPath = options.Value.SignallingServerScript;
+        if (!File.Exists(indexJsPath))
         {
-            logger.LogWarning("Signalling Server スクリプトが見つかりません: {Path}", scriptPath);
+            logger.LogWarning("Signalling Server の index.js が見つかりません: {Path}", indexJsPath);
             return null;
         }
 
-        // PowerShell で Signalling Server を起動
-        var args = $"-NoProfile -ExecutionPolicy Bypass -File \"{scriptPath}\" " +
-                   $"--StreamerPort {psPort} " +
-                   $"--HttpPort {httpPort} " +
-                   $"--SFUPort {signallingPort}";
+        // node.exe の解決: 同梱版 → システム版の順で試みる
+        var nodeExe = options.Value.SignallingNodeExePath;
+        if (string.IsNullOrEmpty(nodeExe) || !File.Exists(nodeExe))
+            nodeExe = "node";
 
-        logger.LogInformation("Signalling Server 起動: powershell {Args}", args);
+        // dist/index.js を node で直接起動する
+        // --player_port : ブラウザが接続する HTTP ポート (セッションごとに異なる)
+        // --streamer_port: UE5 が接続するストリーマーポート (セッションごとに異なる)
+        // --serve       : player_port で HTTP サーバーを有効にする
+        // --rest_api    : /api/status 等の REST エンドポイントを有効化する
+        //
+        // WorkingDirectory は dist の一つ上 (SignallingWebServer) でなければならない。
+        // index.js が CWD 相対で './apidoc/...' と './dist/paths' を参照するため。
+        var distDir  = Path.GetDirectoryName(indexJsPath)!;
+        var workDir  = Path.GetDirectoryName(distDir)!;
+        var args = $"\"{indexJsPath}\" " +
+                   $"--serve " +
+                   $"--player_port {httpPort} " +
+                   $"--streamer_port {streamerPort} " +
+                   $"--homepage player.html " +
+                   $"--console_messages verbose " +
+                   $"--log_config " +
+                   $"--rest_api";  // /api/status エンドポイントを有効化
 
-        var psi = new ProcessStartInfo("powershell.exe", args)
+        logger.LogInformation("Signalling Server 起動: {Node} {Args}", nodeExe, args);
+
+        var psi = new ProcessStartInfo(nodeExe, args)
         {
             UseShellExecute        = false,
             RedirectStandardOutput = false,
             CreateNoWindow         = true,
-            WorkingDirectory       = Path.GetDirectoryName(scriptPath)
+            WorkingDirectory       = workDir
         };
 
         return Process.Start(psi);
@@ -328,7 +375,10 @@ public class RunningSession
     public Process? UEProcess         { get; set; }
     public Process? SignallingProcess  { get; set; }
     public string   ServerIpAddress   { get; init; } = string.Empty;
+    /// <summary>ブラウザが接続する Signalling Server の HTTP ポート</summary>
     public int      HttpPort          { get; init; }
+    /// <summary>UE5 プロセスが Signalling Server に接続するストリーマーポート</summary>
+    public int      StreamerPort      { get; init; }
     public DateTimeOffset StartedAt   { get; init; }
     public bool     IsTerminated      { get; set; }
 }

@@ -40,6 +40,26 @@ public class AgentOptions
     public int SessionIdleTimeoutSeconds { get; set; } = 60;
 
     /// <summary>
+    /// セッションの最大継続時間 (秒)。起動からこの時間を超えたセッションは強制終了する。
+    /// 0 以下の場合は無制限。
+    /// </summary>
+    public int MaxSessionDurationSeconds { get; set; } = 3600;
+
+    /// <summary>
+    /// セッションごとに割り当てる HTTP ポートの起点。
+    /// 1 セッション目: BaseHttpPort、2 セッション目: BaseHttpPort+1 …
+    /// ブラウザがこのポートに接続して映像を受け取る。
+    /// </summary>
+    public int BaseHttpPort { get; set; } = 8080;
+
+    /// <summary>
+    /// セッションごとに割り当てる Pixel Streaming ストリーマーポートの起点。
+    /// 1 セッション目: BaseStreamerPort、2 セッション目: BaseStreamerPort+1 …
+    /// UE5 プロセスが Signalling Server に接続するポート (-PixelStreamingPort)。
+    /// </summary>
+    public int BaseStreamerPort { get; set; } = 8888;
+
+    /// <summary>
     /// パッケージ済みコンテンツ (.exe) の格納ベースディレクトリ。
     /// DB の project_path がファイル名のみの場合、このパスと結合してフルパスを生成する。
     /// 例: C:\dev\UE5.6_packages\Windows
@@ -56,10 +76,17 @@ public class AgentOptions
         @"C:\Program Files\Epic Games\UE_5.6\Engine\Binaries\Win64\UnrealEditor.exe";
 
     /// <summary>
-    /// Signalling Server 起動スクリプト (.ps1) の絶対パス。
-    /// get_ps_servers.bat /v 5.6 を実行後に生成される。
-    /// 例: C:\dev\UE5.6_packages\Windows\StreamingContent_01\Samples\PixelStreaming\WebServers\SignallingWebserver\platform_scripts\cmd\Start_SignallingServer.ps1
+    /// Signalling Server の dist/index.js への絶対パス。
+    /// 例: C:\dev\PixelStreamingInfrastructure\SignallingWebServer\dist\index.js
     /// </summary>
     public string SignallingServerScript { get; set; } =
-        @"C:\dev\UE5.6_packages\Windows\StreamingContent_01\Samples\PixelStreaming\WebServers\SignallingWebserver\platform_scripts\cmd\Start_SignallingServer.ps1";
+        @"C:\dev\PixelStreamingInfrastructure\SignallingWebServer\dist\index.js";
+
+    /// <summary>
+    /// Signalling Server 起動に使用する node.exe のパス。
+    /// 空文字または存在しない場合はシステムの node コマンドを使用する。
+    /// 例 (同梱 node): C:\dev\PixelStreamingInfrastructure\SignallingWebServer\platform_scripts\cmd\node\node.exe
+    /// </summary>
+    public string SignallingNodeExePath { get; set; } =
+        @"C:\dev\PixelStreamingInfrastructure\SignallingWebServer\platform_scripts\cmd\node\node.exe";
 }

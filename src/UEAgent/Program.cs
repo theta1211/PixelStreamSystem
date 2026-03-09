@@ -21,9 +21,6 @@ builder.Services.Configure<AgentOptions>(
     builder.Configuration.GetSection(AgentOptions.Section));
 
 // ── HTTP クライアント ────────────────────────────────────────
-builder.Services.AddHttpClient("signalling", client =>
-    client.Timeout = TimeSpan.FromSeconds(5));
-
 builder.Services.AddHttpClient<IOrchestratorCallbackClient, OrchestratorCallbackClient>(client =>
     client.Timeout = TimeSpan.FromSeconds(10));
 
