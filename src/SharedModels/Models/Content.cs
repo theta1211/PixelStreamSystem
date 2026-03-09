@@ -18,7 +18,13 @@ public class Content
 
     // ── UE5 プロジェクト設定 ──────────────────────────
 
-    /// <summary>.uproject ファイルの絶対パス (UEサーバー上のパス)</summary>
+    /// <summary>
+    /// UE コンテンツの実行ファイル名またはプロジェクトファイルのパス。
+    /// ・パッケージ済みアプリの場合: ファイル名のみを指定する (UEAgent の PackagesBasePath と結合)
+    ///   例: StreamingContent_01.exe
+    /// ・エディタモードの場合: .uproject ファイルの絶対パスを指定する
+    ///   例: C:\UEProjects\MyProject\MyProject.uproject
+    /// </summary>
     [Column("project_path")]
     [MaxLength(500)]
     public required string ProjectPath { get; set; }

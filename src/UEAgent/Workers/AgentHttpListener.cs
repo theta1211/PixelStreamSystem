@@ -110,14 +110,31 @@ public class AgentHttpListener(
         HttpListenerRequest req, HttpListenerResponse resp, CancellationToken ct)
     {
         var body = await ReadBodyAsync(req);
-        var startReq = JsonSerializer.Deserialize<LaunchRequest>(body, JsonOpts);
+        logger.LogDebug("受信ボディ ({Len}文字): {Body}", body.Length, body);
+
+        LaunchRequest? startReq;
+        try
+        {
+            startReq = JsonSerializer.Deserialize<LaunchRequest>(body, JsonOpts);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "リクエストボディのデシリアライズ失敗。ボディ内容: {Body}", body);
+            resp.StatusCode = 400;
+            await WriteTextAsync(resp, $"JSON parse error: {ex.Message}");
+            return;
+        }
 
         if (startReq is null)
         {
+            logger.LogError("デシリアライズ結果が null。ボディ内容: {Body}", body);
             resp.StatusCode = 400;
-            await WriteTextAsync(resp, "Invalid request body");
+            await WriteTextAsync(resp, "Invalid request body (null)");
             return;
         }
+
+        logger.LogInformation("セッション起動リクエスト受信: ContentId={ContentId}, ProjectPath={Path}",
+            startReq.ContentId, startReq.ProjectPath);
 
         var result = await processManager.LaunchSessionAsync(startReq, ct);
 
@@ -153,7 +170,9 @@ public class AgentHttpListener(
 
     private static async Task<string> ReadBodyAsync(HttpListenerRequest req)
     {
-        using var reader = new StreamReader(req.InputStream, req.ContentEncoding);
+        // req.ContentEncoding は Windows 環境で charset が正しく解析されないケースがあるため
+        // JSON 通信は常に UTF-8 で固定して読み取る
+        using var reader = new StreamReader(req.InputStream, Encoding.UTF8);
         return await reader.ReadToEndAsync();
     }
 

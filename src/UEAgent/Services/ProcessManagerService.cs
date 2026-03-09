@@ -119,19 +119,36 @@ public class ProcessManagerService(
 
     private Process? StartUEProcess(LaunchRequest request)
     {
-        var enginePath = options.Value.UE5EnginePath;
-        if (!File.Exists(enginePath))
+        // ProjectPath が .exe ならパッケージ済みアプリとして直接起動。
+        // .uproject ならエディタ経由で起動。
+        bool isPackagedExe = request.ProjectPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+
+        string exePath;
+        string args;
+
+        if (isPackagedExe)
         {
-            logger.LogWarning("UE5 実行ファイルが見つかりません: {Path}", enginePath);
-            // 開発環境ではスキップ
+            // ファイル名のみ (例: StreamingContent_01.exe) の場合は PackagesBasePath と結合
+            exePath = Path.IsPathRooted(request.ProjectPath)
+                ? request.ProjectPath
+                : Path.Combine(options.Value.PackagesBasePath, request.ProjectPath);
+            args    = BuildPackagedAppArguments(request);
+        }
+        else
+        {
+            exePath = options.Value.UE5EnginePath;
+            args    = BuildEditorArguments(request);
+        }
+
+        if (!File.Exists(exePath))
+        {
+            logger.LogWarning("UE5 実行ファイルが見つかりません: {Path}", exePath);
             return null;
         }
 
-        // UE5.6 Pixel Streaming 起動引数
-        var args = BuildUEArguments(request);
-        logger.LogInformation("UE5 起動: {Exe} {Args}", enginePath, args);
+        logger.LogInformation("UE5 起動: {Exe} {Args}", exePath, args);
 
-        var psi = new ProcessStartInfo(enginePath, args)
+        var psi = new ProcessStartInfo(exePath, args)
         {
             UseShellExecute        = false,
             RedirectStandardOutput = false,
@@ -142,7 +159,35 @@ public class ProcessManagerService(
         return Process.Start(psi);
     }
 
-    private static string BuildUEArguments(LaunchRequest request)
+    /// <summary>
+    /// パッケージ済み exe 用の起動引数を生成する。
+    /// プロジェクトパスは不要 (exe 自体がゲーム)。
+    /// </summary>
+    private static string BuildPackagedAppArguments(LaunchRequest request)
+    {
+        var args = new List<string>
+        {
+            "-ForceRes",
+            "-ResX=1920",
+            "-ResY=1080",
+            "-RenderOffScreen",
+            "-PixelStreamingIP=127.0.0.1",
+            $"-PixelStreamingPort={request.PSPort}",
+            "-PixelStreamingEncoderRateControl=VBR",
+            "-AllowPixelStreamingCommands"
+        };
+
+        if (!string.IsNullOrEmpty(request.ExtraArgs))
+            args.Add(request.ExtraArgs);
+
+        return string.Join(" ", args);
+    }
+
+    /// <summary>
+    /// エディタ (UnrealEditor.exe) 経由の起動引数を生成する。
+    /// .uproject ファイルを指定してゲームモードで起動する。
+    /// </summary>
+    private static string BuildEditorArguments(LaunchRequest request)
     {
         // UE5.6 の Pixel Streaming 起動引数リファレンス:
         //   https://dev.epicgames.com/documentation/en-us/unreal-engine/pixel-streaming-reference
