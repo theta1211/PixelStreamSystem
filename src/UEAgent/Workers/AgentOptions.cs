@@ -60,6 +60,12 @@ public class AgentOptions
     public int BaseStreamerPort { get; set; } = 8888;
 
     /// <summary>
+    /// セッションごとに割り当てる SFU ポートの起点。
+    /// streamer_port (8888〜) と重複しないよう十分離した値を設定すること。
+    /// </summary>
+    public int BaseSfuPort { get; set; } = 9888;
+
+    /// <summary>
     /// パッケージ済みコンテンツ (.exe) の格納ベースディレクトリ。
     /// DB の project_path がファイル名のみの場合、このパスと結合してフルパスを生成する。
     /// 例: C:\dev\UE5.6_packages\Windows

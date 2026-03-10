@@ -38,10 +38,10 @@ public class ProcessManagerService(
         {
             // ── ポートを動的に割り当て ────────────────────────────────
             // DB の content テーブルのポートは使用せず、
-            // 起動中セッションと重複しないポートを BaseHttpPort / BaseStreamerPort から検索する
-            var (httpPort, streamerPort) = AllocatePorts();
-            logger.LogInformation("ポート割り当て: httpPort={Http}, streamerPort={Streamer}",
-                httpPort, streamerPort);
+            // 起動中セッションと重複しないポートを BaseHttpPort / BaseStreamerPort / BaseSfuPort から検索する
+            var (httpPort, streamerPort, sfuPort) = AllocatePorts();
+            logger.LogInformation("ポート割り当て: httpPort={Http}, streamerPort={Streamer}, sfuPort={Sfu}",
+                httpPort, streamerPort, sfuPort);
 
             Process? signallingProcess;
             Process? ueProcess;
@@ -58,7 +58,7 @@ public class ProcessManagerService(
             else
             {
                 // 1. Signalling Server を先に起動 (動的ポートを使用)
-                signallingProcess = StartSignallingServer(streamerPort, httpPort);
+                signallingProcess = StartSignallingServer(streamerPort, httpPort, sfuPort);
 
                 // Signalling Server の起動を少し待機
                 await Task.Delay(2000, ct);
@@ -105,10 +105,10 @@ public class ProcessManagerService(
     }
 
     /// <summary>
-    /// 起動中セッションと重複しない httpPort / streamerPort のペアを割り当てる。
-    /// BaseHttpPort + offset、BaseStreamerPort + offset の形で offset=0 から順に探す。
+    /// 起動中セッションと重複しない httpPort / streamerPort / sfuPort のトリプルを割り当てる。
+    /// 各ベースポート + offset の形で offset=0 から順に探す。
     /// </summary>
-    private (int httpPort, int streamerPort) AllocatePorts()
+    private (int httpPort, int streamerPort, int sfuPort) AllocatePorts()
     {
         var usedOffsets = _sessions.Values
             .Where(s => !s.IsTerminated)
@@ -119,7 +119,8 @@ public class ProcessManagerService(
         {
             if (!usedOffsets.Contains(offset))
                 return (options.Value.BaseHttpPort + offset,
-                        options.Value.BaseStreamerPort + offset);
+                        options.Value.BaseStreamerPort + offset,
+                        options.Value.BaseSfuPort + offset);
         }
 
         throw new InvalidOperationException(
@@ -244,7 +245,7 @@ public class ProcessManagerService(
         return string.Join(" ", args);
     }
 
-    private Process? StartSignallingServer(int streamerPort, int httpPort)
+    private Process? StartSignallingServer(int streamerPort, int httpPort, int sfuPort)
     {
         var indexJsPath = options.Value.SignallingServerScript;
         if (!File.Exists(indexJsPath))
@@ -259,19 +260,25 @@ public class ProcessManagerService(
             nodeExe = "node";
 
         // dist/index.js を node で直接起動する
-        // --player_port : ブラウザが接続する HTTP ポート (セッションごとに異なる)
+        // --player_port  : ブラウザが接続する HTTP ポート (セッションごとに異なる)
         // --streamer_port: UE5 が接続するストリーマーポート (セッションごとに異なる)
-        // --serve       : player_port で HTTP サーバーを有効にする
-        // --rest_api    : /api/status 等の REST エンドポイントを有効化する
+        // --sfu_port     : SFU 接続ポート (セッションごとに異なる。未指定だと全セッション共通の
+        //                  デフォルト値が使われ streamer_port と衝突するため必須)
+        // --serve        : player_port で HTTP サーバーを有効にする
+        // --http_root    : Web ルートディレクトリ (config.json に依存しないよう明示指定)
+        // --rest_api     : /api/status 等の REST エンドポイントを有効化する
         //
         // WorkingDirectory は dist の一つ上 (SignallingWebServer) でなければならない。
         // index.js が CWD 相対で './apidoc/...' と './dist/paths' を参照するため。
         var distDir  = Path.GetDirectoryName(indexJsPath)!;
         var workDir  = Path.GetDirectoryName(distDir)!;
+        var wwwDir   = Path.Combine(workDir, "www");
         var args = $"\"{indexJsPath}\" " +
                    $"--serve " +
+                   $"--http_root \"{wwwDir}\" " +
                    $"--player_port {httpPort} " +
                    $"--streamer_port {streamerPort} " +
+                   $"--sfu_port {sfuPort} " +
                    $"--homepage player.html " +
                    $"--console_messages verbose " +
                    $"--log_config " +
